@@ -278,9 +278,7 @@ def _split_blocks(body: str) -> list[tuple[str, str]]:
     def flush() -> None:
         text = "\n".join(buffer).strip()
         if text:
-            is_table = all(
-    line.lstrip().startswith("|") for line in buffer if line.strip()
-)
+            is_table = all(line.lstrip().startswith("|") for line in buffer if line.strip())
             blocks.append(("table" if is_table else "text", text))
         buffer.clear()
 
