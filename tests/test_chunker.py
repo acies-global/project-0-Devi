@@ -1,87 +1,69 @@
 import pytest
 
-from app.chunker import chunk_heading_sentence, chunk_words
+from app.chunker import (
+    chunk_heading_sentence,
+    chunk_markdown,
+    chunk_plain_text,
+)
+
+# Plain text chunkin
 
 
-def test_normal_chunking_with_overlap() -> None:
-    text = "a b c d e f"
+def test_plain_text_single_chunk():
+    result = chunk_plain_text("This is a simple document.", size=20)
 
-    result = chunk_words(text, size=4, overlap=2)
-
-    assert result == ["a b c d", "c d e f"]
+    assert result == ["This is a simple document."]
 
 
-def test_chunking_without_overlap() -> None:
-    text = "a b c d e f"
+def test_plain_text_multiple_chunks():
+    text = (
+        "First sentence has several words. "
+        "Second sentence has several words. "
+        "Third sentence has several words."
+    )
 
-    result = chunk_words(text, size=3, overlap=0)
+    result = chunk_plain_text(text, size=7)
 
-    assert result == ["a b c", "d e f"]
-
-
-def test_text_shorter_than_chunk_size() -> None:
-    text = "a b"
-
-    result = chunk_words(text, size=4, overlap=1)
-
-    assert result == ["a b"]
+    assert len(result) > 1
+    assert all(chunk.strip() for chunk in result)
 
 
-def test_empty_text() -> None:
-    assert chunk_words("", size=4, overlap=1) == []
+def test_plain_text_empty():
+    assert chunk_plain_text("", size=10) == []
 
 
-def test_whitespace_only_text() -> None:
-    assert chunk_words("   \n  ", size=4, overlap=1) == []
+def test_plain_text_whitespace_only():
+    assert chunk_plain_text("   \n  ", size=10) == []
 
 
-def test_no_redundant_tail_chunk() -> None:
-    text = "a b c d e f"
+def test_plain_text_preserves_paragraphs():
+    text = """First paragraph contains information.
 
-    result = chunk_words(text, size=4, overlap=2)
+Second paragraph contains more information."""
 
-    assert result == ["a b c d", "c d e f"]
+    result = chunk_plain_text(text, size=100)
 
-
-def test_exact_chunk_size() -> None:
-    text = "a b c d"
-
-    result = chunk_words(text, size=4, overlap=0)
-
-    assert result == ["a b c d"]
+    assert len(result) == 1
+    assert "First paragraph" in result[0]
+    assert "Second paragraph" in result[0]
 
 
-def test_multiple_chunks_with_overlap() -> None:
-    text = "one two three four five six seven eight nine"
+def test_plain_text_long_sentence_is_split():
+    text = "one two three four five six seven eight nine ten"
 
-    result = chunk_words(text, size=4, overlap=1)
+    result = chunk_plain_text(text, size=4)
 
     assert result == [
         "one two three four",
-        "four five six seven",
-        "seven eight nine",
+        "five six seven eight",
+        "nine ten",
     ]
 
 
-@pytest.mark.parametrize(
-    ("size", "overlap"),
-    [
-        (4, 4),
-        (4, 5),
-        (0, 0),
-        (-1, 0),
-        (4, -1),
-    ],
-)
-def test_invalid_word_chunk_settings(
-    size: int,
-    overlap: int,
-) -> None:
-    with pytest.raises(ValueError):
-        chunk_words("a b c d", size=size, overlap=overlap)
+# Markdown heading chunkin
 
 
-def test_heading_aware_chunking() -> None:
+def test_markdown_heading_chunking():
     text = """# Authentication
 
 Authentication verifies user identity.
@@ -90,14 +72,14 @@ Authentication verifies user identity.
 
 Authorization determines user permissions."""
 
-    chunks = chunk_heading_sentence(text, size=200, overlap=40)
+    result = chunk_markdown(text, size=100, min_size=0)
 
-    assert len(chunks) == 2
-    assert chunks[0].startswith("# Authentication")
-    assert chunks[1].startswith("# Authorization")
+    assert len(result) == 2
+    assert result[0].startswith("Authentication")
+    assert result[1].startswith("Authorization")
 
 
-def test_multiple_markdown_heading_levels() -> None:
+def test_multiple_heading_levels():
     text = """# Main Heading
 
 Main content.
@@ -110,182 +92,347 @@ Subheading content.
 
 Third-level content."""
 
-    chunks = chunk_heading_sentence(text, size=200, overlap=0)
+    result = chunk_markdown(text, size=100, min_size=0)
 
-    assert len(chunks) == 3
-    assert chunks[0].startswith("# Main Heading")
-    assert chunks[1].startswith("## Sub Heading")
-    assert chunks[2].startswith("### Third Level Heading")
+    assert len(result) == 3
+    assert result[0].startswith("Main Heading")
+    assert result[1].startswith("Main Heading > Sub Heading")
+    assert result[2].startswith("Main Heading > Sub Heading > Third Level Heading")
 
 
-def test_text_before_first_heading() -> None:
+def test_text_before_first_heading():
     text = """Introduction paragraph.
 
 # Main Heading
 
 Main heading content."""
 
-    chunks = chunk_heading_sentence(text, size=200, overlap=0)
+    result = chunk_markdown(text, size=100, min_size=0)
 
-    assert len(chunks) == 2
-    assert chunks[0] == "Introduction paragraph."
-    assert chunks[1].startswith("# Main Heading")
+    assert len(result) == 2
+    assert result[0] == "Introduction paragraph."
+    assert result[1].startswith("Main Heading")
 
 
-def test_heading_is_preserved_in_multiple_chunks() -> None:
+def test_heading_preserved_across_chunks():
     text = """# Authentication
 
-First sentence has several words here.
-Second sentence has several words here.
-Third sentence has several words here."""
+First sentence has several words.
+Second sentence has several words.
+Third sentence has several words."""
 
-    chunks = chunk_heading_sentence(text, size=9, overlap=0)
+    result = chunk_markdown(text, size=9, overlap=0, min_size=0)
 
-    assert len(chunks) > 1
+    assert len(result) > 1
+    assert all(chunk.startswith("Authentication") for chunk in result)
 
-    assert all(chunk.startswith("# Authentication") for chunk in chunks)
+
+def test_nested_heading_path():
+    text = """# Security
+
+## Authentication
+
+Authentication verifies identity."""
+
+    result = chunk_markdown(text, size=100, min_size=0)
+
+    assert len(result) == 1
+    assert result[0].startswith("Security > Authentication")
 
 
-def test_heading_only_document() -> None:
+def test_heading_only_document():
     text = "# Authentication"
 
-    chunks = chunk_heading_sentence(text, size=100, overlap=0)
+    result = chunk_markdown(text, size=100)
 
-    assert chunks == ["# Authentication"]
+    # Headings without body content are not emitted as chunks.
+    assert result == []
 
 
-def test_multiple_headings_without_content() -> None:
+def test_empty_heading_chunking():
+    assert chunk_markdown("", size=100) == []
+
+
+def test_heading_document_without_content():
     text = """# Authentication
 
 ## Authorization
 
 ### Security"""
 
-    chunks = chunk_heading_sentence(text, size=100, overlap=0)
+    result = chunk_markdown(text, size=100)
 
-    assert chunks == [
-        "# Authentication",
-        "## Authorization",
-        "### Security",
-    ]
+    assert result == []
 
 
-def test_document_without_headings() -> None:
-    text = """First paragraph has some content.
-
-Second paragraph has more content."""
-
-    chunks = chunk_heading_sentence(text, size=100, overlap=0)
-
-    assert len(chunks) == 1
-    assert "First paragraph" in chunks[0]
-    assert "Second paragraph" in chunks[0]
+# Heading mergin
 
 
-def test_sentence_aware_chunking() -> None:
+def test_small_related_sections_are_merged():
+    text = """# Authentication
+
+Authentication verifies identity.
+
+## Authorization
+
+Authorization controls permissions."""
+
+    result = chunk_markdown(text, size=100, min_size=20)
+
+    assert len(result) == 1
+    assert "Authentication verifies identity." in result[0]
+    assert "Authorization controls permissions." in result[0]
+
+
+def test_small_section_merging_can_be_disabled():
+    text = """# Authentication
+
+Authentication verifies identity.
+
+## Authorization
+
+Authorization controls permissions."""
+
+    result = chunk_markdown(text, size=100, min_size=0)
+
+    assert len(result) == 2
+
+
+# Sentence-aware chunkin
+
+
+def test_sentence_aware_chunking():
     text = (
         "First sentence is complete. Second sentence is also complete. Third sentence is complete."
     )
 
-    chunks = chunk_heading_sentence(text, size=7, overlap=0)
+    result = chunk_plain_text(text, size=7)
 
-    assert len(chunks) > 1
-
-    assert all(chunk.endswith(".") for chunk in chunks)
-
-
-def test_sentences_are_not_split_between_chunks() -> None:
-    text = (
-        "The user enters their username. "
-        "The system validates the username. "
-        "The system grants access."
-    )
-
-    chunks = chunk_heading_sentence(text, size=6, overlap=0)
-
-    expected_sentences = [
-        "The user enters their username.",
-        "The system validates the username.",
-        "The system grants access.",
-    ]
-
-    for sentence in expected_sentences:
-        assert sum(sentence in chunk for chunk in chunks) == 1
+    assert len(result) > 1
+    assert all(chunk.strip() for chunk in result)
 
 
-def test_multiple_paragraphs() -> None:
-    text = """First paragraph contains a sentence.
-
-Second paragraph contains another sentence.
-
-Third paragraph contains a final sentence."""
-
-    chunks = chunk_heading_sentence(text, size=100, overlap=0)
-
-    assert len(chunks) == 1
-    assert "First paragraph" in chunks[0]
-    assert "Second paragraph" in chunks[0]
-    assert "Third paragraph" in chunks[0]
-
-
-def test_exclamation_and_question_mark_boundaries() -> None:
+def test_exclamation_and_question_boundaries():
     text = "Are you authenticated? Access granted! The session is active."
 
-    chunks = chunk_heading_sentence(text, size=5, overlap=0)
+    result = chunk_plain_text(text, size=5)
 
-    assert len(chunks) > 1
+    assert len(result) > 1
 
 
-def test_sentence_overlap() -> None:
+def test_abbreviation_handling():
+    text = "Dr. Smith works here. He is a doctor."
+
+    result = chunk_plain_text(text, size=100)
+
+    assert len(result) == 1
+    assert "Dr. Smith" in result[0]
+
+
+# Overla
+
+
+def test_plain_text_overlap():
     text = (
         "First sentence has four words. "
         "Second sentence has four words. "
         "Third sentence has four words."
     )
 
-    chunks = chunk_heading_sentence(text, size=10, overlap=5)
+    result = chunk_plain_text(text, size=13, overlap=6)
 
-    assert len(chunks) == 2
-
-    assert chunks == [
-        ("First sentence has four words. Second sentence has four words."),
-        ("Second sentence has four words. Third sentence has four words."),
-    ]
+    assert len(result) == 2
+    assert "Second sentence has four words." in result[0]
+    assert "Second sentence has four words." in result[1]
 
 
-def test_zero_overlap() -> None:
+def test_zero_overlap():
     text = "First sentence has four words. Second sentence has four words."
 
-    chunks = chunk_heading_sentence(text, size=4, overlap=0)
+    result = chunk_plain_text(text, size=4, overlap=0)
 
-    assert len(chunks) == 2
-
-    assert "First sentence has four words." in chunks[0]
-    assert "Second sentence has four words." in chunks[1]
-
-
-def test_long_sentence_is_preserved() -> None:
-    text = "This is a very long sentence containing more words than the configured chunk size."
-
-    chunks = chunk_heading_sentence(text, size=4, overlap=0)
-
-    assert len(chunks) == 1
-    assert chunks[0] == text
+    assert len(result) == 4
+    assert "First sentence" in result[0]
+    assert "Second sentence" in result[2]
 
 
-def test_empty_heading_chunking() -> None:
-    assert chunk_heading_sentence("", size=200, overlap=40) == []
+# Code block handlin
 
 
-def test_whitespace_only_heading_chunking() -> None:
-    assert (
-        chunk_heading_sentence(
-            "   \n  \n   ",
-            size=100,
-            overlap=0,
-        )
-        == []
+def test_code_block_is_preserved():
+    text = """# Example
+
+```python
+def hello():
+    print("Hello")
+```"""
+
+    result = chunk_markdown(text, size=100, min_size=0)
+
+    assert len(result) == 1
+    assert "def hello():" in result[0]
+    assert 'print("Hello")' in result[0]
+    assert "```python" in result[0]
+    assert "```" in result[0]
+
+
+# Table handlin
+
+
+def test_markdown_table_is_preserved():
+    text = """# Employees
+
+| Name | Role |
+| --- | --- |
+| John | Developer |
+| Jane | Tester |"""
+
+    result = chunk_markdown(text, size=100, min_size=0)
+
+    assert len(result) == 1
+    assert "| Name | Role |" in result[0]
+    assert "| John | Developer |" in result[0]
+    assert "| Jane | Tester |" in result[0]
+
+
+# List handlin
+
+
+def test_list_items_are_preserved():
+    text = """# Tasks
+
+- Read document
+- Clean document
+- Generate chunks"""
+
+    result = chunk_markdown(text, size=100, min_size=0)
+
+    assert len(result) == 1
+    assert "- Read document" in result[0]
+    assert "- Clean document" in result[0]
+    assert "- Generate chunks" in result[0]
+
+
+# Front matter and normalizatio
+
+
+def test_markdown_front_matter_is_removed():
+    text = """---
+title: Sample Document
+author: Devi
+---
+
+# Introduction
+
+This is the document content."""
+
+    result = chunk_markdown(text, size=100, min_size=0)
+
+    assert len(result) == 1
+    assert "title: Sample Document" not in result[0]
+    assert "Introduction" in result[0]
+
+
+def test_plain_text_front_matter_is_not_removed():
+    text = """---
+title: Sample Document
+---
+
+This is plain text."""
+
+    result = chunk_plain_text(text, size=100)
+
+    assert len(result) == 1
+    assert "title: Sample Document" in result[0]
+
+
+def test_windows_line_endings():
+    text = "First paragraph.\r\n\r\nSecond paragraph."
+
+    result = chunk_plain_text(text, size=100)
+
+    assert len(result) == 1
+    assert "\r" not in result[0]
+
+
+# Pipeline adapte
+
+
+def test_adapter_routes_txt_to_plain_text():
+    text = "This is a plain text document."
+
+    result = chunk_heading_sentence(
+        text,
+        size=100,
+        overlap=0,
+        file_type="txt",
     )
+
+    assert result == ["This is a plain text document."]
+
+
+def test_adapter_defaults_to_markdown():
+    text = """# Introduction
+
+This is Markdown content."""
+
+    result = chunk_heading_sentence(text, size=100, overlap=0)
+
+    assert len(result) == 1
+    assert result[0].startswith("Introduction")
+
+
+# Title handlin
+
+
+def test_document_title_is_added():
+    text = """# Authentication
+
+Authentication verifies identity."""
+
+    result = chunk_markdown(
+        text,
+        size=100,
+        min_size=0,
+        title="Security Guide",
+    )
+
+    assert len(result) == 1
+    assert result[0].startswith("Security Guide > Authentication")
+
+
+def test_title_is_not_duplicated():
+    text = """# Security Guide
+
+This is the content."""
+
+    result = chunk_markdown(
+        text,
+        size=100,
+        min_size=0,
+        title="Security Guide",
+    )
+
+    assert result[0].startswith("Security Guide")
+    assert result[0].count("Security Guide") == 1
+
+
+# Invalid chunk setting
+
+
+@pytest.mark.parametrize(
+    ("size", "overlap"),
+    [
+        (0, 0),
+        (-1, 0),
+        (4, 4),
+        (4, 5),
+        (4, -1),
+    ],
+)
+def test_invalid_plain_text_settings(size, overlap):
+    with pytest.raises(ValueError):
+        chunk_plain_text("Some text.", size=size, overlap=overlap)
 
 
 @pytest.mark.parametrize(
@@ -298,10 +445,22 @@ def test_whitespace_only_heading_chunking() -> None:
         (10, -1),
     ],
 )
-def test_invalid_heading_chunk_settings(
-    size: int,
-    overlap: int,
-) -> None:
+def test_invalid_markdown_settings(size, overlap):
+    with pytest.raises(ValueError):
+        chunk_markdown("Some text.", size=size, overlap=overlap)
+
+
+@pytest.mark.parametrize(
+    ("size", "overlap"),
+    [
+        (0, 0),
+        (-1, 0),
+        (10, 10),
+        (10, 11),
+        (10, -1),
+    ],
+)
+def test_invalid_adapter_settings(size, overlap):
     with pytest.raises(ValueError):
         chunk_heading_sentence(
             "Some text.",

@@ -82,12 +82,6 @@ def main() -> None:
     except (ValidationError, OSError, tomllib.TOMLDecodeError) as exc:
         parser.error(f"Invalid configuration: {exc}")
 
-    logger.info(
-        "Using document settings: size=%d, overlap=%d",
-        settings.size,
-        settings.overlap,
-    )
-
     # Build chunks
     chunks = build_chunks(args.folder, settings)
     report = build_summary_report(chunks, settings.size)
